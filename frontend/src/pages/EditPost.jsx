@@ -5,6 +5,7 @@ import StarterKit from '@tiptap/starter-kit'
 import Link from '@tiptap/extension-link'
 import Placeholder from '@tiptap/extension-placeholder'
 import {
+  Baseline,
   Bold,
   Braces,
   Code2,
@@ -31,6 +32,9 @@ import { PostPreviewModal } from '../components/PostPreviewModal.jsx'
 import { RevisionHistory } from '../components/RevisionHistory.jsx'
 import { markdownToPost, postToMarkdown } from '../lib/markdown.js'
 import { markdownExtensions } from '../lib/markdownExtensions.js'
+import { TextColor, TextStyle } from '../lib/editorTextStyle.js'
+import { normalizeEditorColor } from '../lib/editorColors.js'
+import { EditorColorPalette } from '../components/EditorColorPalette.jsx'
 import { useUnsavedPostChanges } from '../lib/useUnsavedPostChanges.js'
 import { deleteDraft, getDraft, saveDraft } from '../lib/draftStorage.js'
 
@@ -63,6 +67,7 @@ export function EditPost({ user }) {
   const [draftChecked, setDraftChecked] = React.useState(false)
   const importInputRef = React.useRef(null)
   const [editorRevision, setEditorRevision] = React.useState(0)
+  const [colorPickerOpen, setColorPickerOpen] = React.useState(false)
 
   const editor = useEditor({
     extensions: [
@@ -73,13 +78,15 @@ export function EditPost({ user }) {
           tabSize: 2,
         },
       }),
+      TextStyle,
+      TextColor,
       ...markdownExtensions,
       Link.configure({ openOnClick: false }),
       Placeholder.configure({ placeholder: '开始写作...' }),
     ],
     content: emptyDoc,
     onUpdate: () => setEditorRevision((value) => value + 1),
-    onSelectionUpdate: () => setEditorRevision((value) => value + 1),
+    onTransaction: () => setEditorRevision((value) => value + 1),
   })
 
   const { isDirty, markBaseline, finishSave } = useUnsavedPostChanges(meta, editor?.getJSON() || emptyDoc)
@@ -137,6 +144,15 @@ export function EditPost({ user }) {
     }, 10000)
     return () => window.clearInterval(timer)
   }, [editor, user?.id, id, draftChecked, isDirty, meta, editorRevision])
+
+  React.useEffect(() => {
+    if (!colorPickerOpen) return
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') setColorPickerOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [colorPickerOpen])
 
   function buildPostBody() {
     if (!editor) return null
@@ -320,6 +336,8 @@ export function EditPost({ user }) {
     }
   }
 
+  const activeColor = normalizeEditorColor(editor?.getAttributes('textStyle')?.color || '')
+
   const toolbarGroups = [
     [
       {
@@ -357,6 +375,15 @@ export function EditPost({ user }) {
         icon: Code2,
         active: editor?.isActive('code'),
         action: () => editor?.chain().focus().toggleCode().run(),
+      },
+    ],
+    [
+      {
+        title: '文字颜色',
+        icon: Baseline,
+        active: colorPickerOpen || Boolean(activeColor),
+        iconStyle: activeColor ? { color: activeColor } : undefined,
+        action: () => setColorPickerOpen((open) => !open),
       },
     ],
     [
@@ -537,7 +564,7 @@ export function EditPost({ user }) {
       <div className="toolbar">
         {toolbarGroups.map((group, index) => (
           <div className="toolbarGroup" key={index}>
-            {group.map(({ title, icon: Icon, active, action }) => (
+            {group.map(({ title, icon: Icon, active, action, iconStyle }) => (
               <button
                 className={active ? 'active' : ''}
                 type="button"
@@ -546,7 +573,7 @@ export function EditPost({ user }) {
                 onClick={action}
                 disabled={!editor}
               >
-                <Icon size={16} />
+                <Icon size={16} style={iconStyle} />
               </button>
             ))}
           </div>
@@ -568,6 +595,7 @@ export function EditPost({ user }) {
             <option value="mermaid">Mermaid {'\u56fe\u8868'}</option>
           </select>
         </label>
+        {colorPickerOpen && editor && <EditorColorPalette editor={editor} />}
       </div>
       <EditorContent className="editorSurface" editor={editor} />
       {activeCodeLanguage === 'mermaid' && (
